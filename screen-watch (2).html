@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1411">
+<title>Screen Watch</title>
+<style>
+:root{--bg:#0e1411;--panel:#17201b;--line:#2b3a31;--ink:#e8efe9;--dim:#9aaba0;--hit:#ff3b30;--ani:#ffb020;--unk:#e9e04a;--ok:#5ad18a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;max-width:1000px;margin:0 auto}
+h1{font-size:20px;margin:0}
+#status{font-size:14px;color:var(--dim);text-align:right}
+#status b{color:var(--ok);font-weight:600}
+#status b.warn{color:var(--ani)}
+#status b.bad{color:var(--hit)}
+#stage{position:relative;width:100%;max-width:1000px;margin:0 auto;background:#000;aspect-ratio:4/3;overflow:hidden}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage video{object-fit:fill}
+#stage canvas{pointer-events:none}
+#stage.edit canvas{pointer-events:auto;touch-action:none;cursor:crosshair}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;border:0 solid var(--hit)}
+#stage.alert::after{border-width:6px;animation:pulse .5s infinite alternate}
+#stage.alert.ani::after{border-color:var(--ani)}
+#stage.alert.unk::after{border-color:var(--unk)}
+@keyframes pulse{to{border-width:12px}}
+@media(prefers-reduced-motion:reduce){#stage.alert::after{animation:none}}
+#placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim);font-size:15px}
+#placeholder strong{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+#editbar{position:absolute;left:8px;right:8px;top:8px;background:rgba(0,0,0,.75);border-radius:8px;padding:8px 10px;font-size:14px;text-align:center;pointer-events:none}
+main{max-width:1000px;margin:0 auto;padding:14px 16px 48px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+button,select{font:inherit;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+select{flex:1 1 180px;padding:0 12px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+button.primary{background:var(--ok);color:#06140c;border-color:var(--ok);font-weight:700;flex:1 1 160px}
+button.stop{background:var(--hit);border-color:var(--hit);color:#fff;font-weight:700;flex:1 1 160px}
+button.on{background:var(--unk);color:#111;border-color:var(--unk);font-weight:700}
+#silence{background:#fff;color:#111;font-weight:700;flex:1 1 100%}
+[hidden]{display:none!important}
+h2{font-size:17px;margin:22px 0 10px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.box label{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.box output{color:var(--ok);font-variant-numeric:tabular-nums;white-space:nowrap}
+.box small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+input[type=range]{width:100%;height:36px;accent-color:var(--ok)}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.chk input{width:24px;height:24px;accent-color:var(--ok);flex:none}
+#log{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#log li{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--hit);border-radius:10px;padding:8px}
+#log li.ani{border-left-color:var(--ani)}
+#log li.unk{border-left-color:var(--unk)}
+#log img{width:84px;height:64px;object-fit:contain;background:#000;border-radius:6px;flex:none;cursor:zoom-in}
+#log .t{font-variant-numeric:tabular-nums;font-weight:600}
+#log .w{color:var(--dim);font-size:14px}
+#empty{color:var(--dim);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--dim);margin:-6px 0 14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#big{position:fixed;inset:0;background:rgba(0,0,0,.9);display:grid;place-items:center;padding:16px;z-index:9}
+#big img{max-width:100%;max-height:90vh}
+.tip{color:var(--dim);font-size:14px;margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Screen Watch</h1>
+  <div id="status">Ready</div>
+</header>
+
+<div id="stage">
+  <video id="v" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="editbar" hidden>Drag over trees, flags or anything that moves naturally. Drag again over a dark area to remove it.</div>
+  <div id="placeholder"><div><strong>Point your camera at the monitor</strong>Alerts on people and vehicles that move. Ignores wind, rain, shadows and light changes.<br><br>Keep yolo11n.onnx in the same folder as this page. The first load downloads about 10 MB.</div></div>
+</div>
+
+<main>
+  <div class="row">
+    <button id="silence" hidden>Silence this alarm</button>
+    <button id="start" class="primary">Start watching</button>
+    <button id="stop" class="stop" hidden>Stop</button>
+    <button id="test">Test alarm</button>
+    <select id="cam" aria-label="Camera"><option value="">Back camera</option></select>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--hit)"></i>Person / vehicle</span>
+    <span><i style="background:var(--ani)"></i>Animal</span>
+    <span><i style="background:var(--unk)"></i>Unknown movement</span>
+    <span><i style="background:#999"></i>Seen but still / not confirmed</span>
+    <span><i style="background:rgba(90,209,138,.5)"></i>Motion</span>
+  </div>
+
+  <h2>Ignore areas</h2>
+  <div class="row">
+    <button id="edit">Draw ignore areas</button>
+    <button id="clearMask">Clear ignore areas</button>
+  </div>
+
+  <h2>Alerts</h2>
+  <div class="row" style="margin-bottom:8px"><button id="clear">Clear log</button></div>
+  <p id="empty">No alerts yet.</p>
+  <ul id="log"></ul>
+
+  <h2>Settings</h2>
+  <div class="set">
+    <div class="box" id="zoomRow" hidden>
+      <label for="s-zoom">Camera zoom <output id="o-zoom">1.0×</output></label>
+      <input id="s-zoom" type="range" min="1" max="2" step="0.1" value="1">
+      <small>Zoom in so the monitor fills the picture.</small>
+    </div>
+    <div class="box">
+      <label for="s-sens">Motion sensitivity <output id="o-sens"></output></label>
+      <input id="s-sens" type="range" min="1" max="100" value="35">
+      <small>Higher catches smaller or fainter movement, but gives more false alarms.</small>
+    </div>
+    <div class="box">
+      <label for="s-conf">AI confidence <output id="o-conf"></output></label>
+      <input id="s-conf" type="range" min="10" max="90" value="30">
+      <small>Lower catches partly hidden or pixelated people. Tracking still needs repeated sightings before it alarms.</small>
+    </div>
+    <div class="box">
+      <label for="s-cool">Seconds between log entries <output id="o-cool"></output></label>
+      <input id="s-cool" type="range" min="1" max="60" value="5">
+      <small>The alarm keeps ringing the whole time; this only limits snapshots.</small>
+    </div>
+    <div class="box">
+      <label class="chk"><input id="s-zoomIn" type="checkbox"><span>Zoom into movement<small>Looks closer at each moving spot. Catches small, far or partly hidden people.</small></span></label>
+      <label class="chk"><input id="s-unknown" type="checkbox"><span>Alarm on unknown movement<small>Rings for anything that keeps moving for over a second, even if the AI can't tell what it is. Paint ignore areas over trees first.</small></span></label>
+    </div>
+    <div class="box">
+      <label class="chk"><input id="s-animals" type="checkbox"><span>Flag animals<small>Off ignores dogs, birds, horses, cows and similar.</small></span></label>
+      <label class="chk"><input id="s-needMove" type="checkbox"><span>Only alert if it moves<small>Ignores parked cars and other things that don't move.</small></span></label>
+      <label class="chk"><input id="s-night" type="checkbox"><span>Night / IR boost<small>Brightens and sharpens dark footage.</small></span></label>
+    </div>
+    <div class="box">
+      <label class="chk"><input id="s-sound" type="checkbox"><span>Sound</span></label>
+      <label class="chk"><input id="s-vib" type="checkbox"><span>Vibrate</span></label>
+      <label class="chk"><input id="s-showMotion" type="checkbox"><span>Show motion areas</span></label>
+    </div>
+  </div>
+  <p class="tip">Best results: put the phone on a stand close to the monitor, turn the monitor's brightness up, dim the room lights so there's no glare, and keep this page open and in front. Sound needs the phone off silent mode.</p>
+</main>
+<div id="big" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const v=$('v'),ov=$('ov'),octx=ov.getContext('2d'),stage=$('stage');
+const COCO=['person','bicycle','car','motorcycle','airplane','bus','train','truck','boat','traffic light','fire hydrant','stop sign','parking meter','bench','bird','cat','dog','horse','sheep','cow','elephant','bear','zebra','giraffe'];
+const TARGETS=new Set(['person','bicycle','car','motorcycle','airplane','bus','train','truck','boat']);
+const ANIMALS=new Set(['bird','cat','dog','horse','sheep','cow','elephant','bear','zebra','giraffe']);
+const KEEP=[0,1,2,3,4,5,6,7,8,14,15,16,17,18,19,20,21,22,23];
+const IN=416,CELL=8,MW=240,LAG=3,HOLD=1500,PERSIST=12,MODEL_URL='yolo11n.onnx';
+const S={sens:35,conf:30,cool:5,animals:true,needMove:true,night:false,showMotion:true,sound:true,vib:true,zoomIn:true,unknown:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sw-set3')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sw-set3',JSON.stringify(S))}catch(e){}};
+for(const k of Object.keys(S)){
+  const el=$('s-'+k);if(!el)continue;
+  if(el.type==='checkbox'){el.checked=!!S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+  else{el.value=S[k];const out=$('o-'+k);const upd=()=>{S[k]=+el.value;if(out)out.textContent=el.value+(k==='cool'?' s':k==='conf'?'%':'');save()};el.oninput=upd;upd()}
+}
+
+const mc=document.createElement('canvas'),mctx=mc.getContext('2d',{willReadFrequently:true});
+const pc=document.createElement('canvas');pc.width=IN;pc.height=IN;const pctx=pc.getContext('2d',{willReadFrequently:true});
+const input=new Float32Array(3*IN*IN);
+let session=null,backend='',stream=null,running=false,audio=null,wake=null,timer=null;
+let VW=1280,VH=720,mW=240,mH=135,gW=30,gH=17,hist=[],prev=null,prevCur=null,cells=null,persist=null,mask=null,comps=[];
+let lastMotion=0,lastDet=0,busy=false,flicker=false,cycle=0,nextId=1;
+let tracks=[],unk=[],lastHitAt=0,lastBeep=0,lastLog=0,level=null,silenced=false,editing=false,painting=null,inferMs=0;
+const log=[];
+
+function setStatus(t,cls){const s=$('status');s.textContent='';const b=document.createElement('b');if(cls)b.className=cls;b.textContent=t;s.appendChild(b)}
+
+/* ---------- AI model (YOLO11n, ONNX Runtime Web) ---------- */
+async function loadModel(){
+  if(session)return session;
+  if(!window.ort)throw new Error('AI library could not load. Check your internet connection.');
+  ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  ort.env.wasm.numThreads=1;
+  setStatus('Downloading AI model…','warn');
+  const r=await fetch(MODEL_URL);
+  if(!r.ok)throw new Error('yolo11n.onnx not found next to this page. Upload it to the same GitHub folder.');
+  const buf=await r.arrayBuffer();
+  setStatus('Starting AI…','warn');
+  const tries='gpu' in navigator?[['webgpu'],['wasm']]:[['wasm']];
+  let err=null;
+  for(const ep of tries){
+    try{
+      const s=await ort.InferenceSession.create(buf,{executionProviders:ep,graphOptimizationLevel:'all'});
+      await s.run({[s.inputNames[0]]:new ort.Tensor('float32',new Float32Array(3*IN*IN),[1,3,IN,IN])});
+      session=s;backend=ep[0];return session;
+    }catch(e){err=e}
+  }
+  throw err||new Error('AI could not start');
+}
+
+async function infer(sx,sy,sw,sh,conf){
+  const scale=Math.min(IN/sw,IN/sh),nw=sw*scale,nh=sh*scale,px=(IN-nw)/2,py=(IN-nh)/2;
+  pctx.filter='none';pctx.fillStyle='#727272';pctx.fillRect(0,0,IN,IN);
+  pctx.filter=S.night?'contrast(1.5) brightness(1.4)':'none';
+  pctx.drawImage(v,sx,sy,sw,sh,px,py,nw,nh);
+  const d=pctx.getImageData(0,0,IN,IN).data,A=IN*IN;
+  for(let i=0,j=0;i<A;i++,j+=4){input[i]=d[j]/255;input[A+i]=d[j+1]/255;input[2*A+i]=d[j+2]/255}
+  const t0=performance.now();
+  const r=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',input,[1,3,IN,IN])});
+  inferMs=inferMs*0.8+(performance.now()-t0)*0.2;
+  const o=r[session.outputNames[0]],out=o.data,N=o.dims[2],res=[];
+  for(let i=0;i<N;i++){
+    let best=-1,bs=conf;
+    for(const c of KEEP){const s=out[(4+c)*N+i];if(s>bs){bs=s;best=c}}
+    if(best<0)continue;
+    const cx=out[i],cy=out[N+i],w=out[2*N+i],h=out[3*N+i];
+    res.push({cls:COCO[best],score:bs,bbox:[sx+(cx-w/2-px)/scale,sy+(cy-h/2-py)/scale,w/scale,h/scale]});
+  }
+  return res;
+}
+
+/* ---------- camera ---------- */
+async function openCam(id){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const video=id?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video});
+  v.srcObject=stream;
+  await new Promise(r=>{if(v.readyState>=1)r();else v.onloadedmetadata=()=>r()});
+  await v.play().catch(()=>{});
+  VW=v.videoWidth||1280;VH=v.videoHeight||720;
+  stage.style.aspectRatio=VW+'/'+VH;
+  mW=MW;mH=Math.round(MW*VH/VW);mc.width=mW;mc.height=mH;
+  gW=Math.ceil(mW/CELL);gH=Math.ceil(mH/CELL);
+  cells=new Uint8Array(gW*gH);persist=new Uint8Array(gW*gH);
+  loadMask();hist=[];prevCur=null;tracks=[];
+  $('placeholder').hidden=true;
+  setupZoom();sizeOv();
+}
+function maskKey(){return 'sw-mask-'+gW+'x'+gH}
+function loadMask(){mask=new Uint8Array(gW*gH);try{const s=localStorage.getItem(maskKey());if(s&&s.length===mask.length)for(let i=0;i<s.length;i++)mask[i]=s.charCodeAt(i)===49?1:0}catch(e){}}
+function saveMask(){try{localStorage.setItem(maskKey(),Array.from(mask).join(''))}catch(e){}}
+function setupZoom(){
+  const t=stream.getVideoTracks()[0],cap=t.getCapabilities?t.getCapabilities():{},z=$('s-zoom');
+  if(cap.zoom&&cap.zoom.max>cap.zoom.min){
+    $('zoomRow').hidden=false;z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;
+    z.value=(t.getSettings().zoom)||cap.zoom.min;$('o-zoom').textContent=(+z.value).toFixed(1)+'×';
+    z.oninput=()=>{t.applyConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{});$('o-zoom').textContent=(+z.value).toFixed(1)+'×'};
+  }else $('zoomRow').hidden=true;
+}
+async function listCams(){
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const sel=$('cam'),cur=stream.getVideoTracks()[0].getSettings().deviceId;
+  sel.textContent='';
+  ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Camera '+(i+1));if(d.deviceId===cur)o.selected=true;sel.appendChild(o)});
+}
+$('cam').onchange=()=>{if(running)openCam($('cam').value).catch(e=>setStatus('Camera error: '+e.message,'bad'))};
+
+function initAudio(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}}
+
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setStatus('Camera blocked. Open this page over https.','bad');return}
+  initAudio();$('start').disabled=true;
+  try{
+    setStatus('Opening camera…','warn');
+    await openCam($('cam').value||null);
+    await listCams();
+    await loadModel();
+    running=true;$('start').hidden=true;$('stop').hidden=false;
+    keepAwake();clearInterval(timer);timer=setInterval(tick,100);
+  }catch(e){setStatus('Error: '+e.message,'bad')}
+  $('start').disabled=false;
+}
+function stop(){
+  running=false;clearInterval(timer);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=null;tracks=[];unk=[];cells=null;level=null;lastHitAt=0;
+  octx.clearRect(0,0,ov.width,ov.height);
+  stage.classList.remove('alert','ani','unk');$('silence').hidden=true;setEdit(false);
+  $('start').hidden=false;$('stop').hidden=true;$('placeholder').hidden=false;
+  if(wake){wake.release().catch(()=>{});wake=null}
+  setStatus('Stopped');
+}
+async function keepAwake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&running)keepAwake()});
+
+/* ---------- motion ---------- */
+function near(arr,gx,gy){
+  for(let yy=Math.max(0,gy-1);yy<=Math.min(gH-1,gy+1);yy++)for(let xx=Math.max(0,gx-1);xx<=Math.min(gW-1,gx+1);xx++)if(arr[yy*gW+xx])return true;
+  return false;
+}
+function tick(){
+  if(!running||v.readyState<2)return;
+  const now=performance.now();
+  mctx.filter=(S.night?'contrast(1.5) brightness(1.4) ':'')+'grayscale(1) blur(1px)';
+  mctx.drawImage(v,0,0,mW,mH);
+  const d=mctx.getImageData(0,0,mW,mH).data,n=mW*mH,g=new Uint8Array(n);
+  for(let i=0;i<n;i++)g[i]=d[i*4];
+  hist.push(g);if(hist.length>LAG+1)hist.shift();
+  prev=hist.length>LAG?hist[0]:null;
+  if(prev){
+    const thr=Math.round(60-S.sens*0.5),cur=new Uint8Array(gW*gH);let cnt=0;
+    for(let y=0;y<mH;y++){const cy=((y/CELL)|0)*gW;for(let x=0;x<mW;x++){const i=y*mW+x;if(Math.abs(g[i]-prev[i])>thr){const c=cy+((x/CELL)|0);if(!mask[c]){cnt++;cur[c]++}}}}
+    for(let i=0;i<cur.length;i++)cur[i]=cur[i]>=3?1:0;
+    cells.fill(0);flicker=cnt/n>0.35;let active=0;
+    if(!flicker&&prevCur)for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++){const i=gy*gW+gx;if(cur[i]&&near(prevCur,gx,gy)){cells[i]=1;active++}}
+    for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++){const i=gy*gW+gx;persist[i]=near(cells,gx,gy)?Math.min(255,persist[i]+1):Math.max(0,persist[i]-2)}
+    prevCur=cur;if(active)lastMotion=now;
+    comps=flicker?[]:components();
+  }
+  const busyScene=now-lastMotion<1500||tracks.length>0;
+  const want=now-lastDet>(busyScene||!S.needMove?150:1000);
+  if(!busy&&session&&want)detect(comps.slice(0,2));
+  findUnknown();updateAlarm(now);draw();
+}
+function components(){
+  const seen=new Uint8Array(gW*gH),out=[];
+  for(let i=0;i<cells.length;i++){
+    if(!cells[i]||seen[i])continue;
+    const st=[i];seen[i]=1;let x0=gW,y0=gH,x1=0,y1=0,cnt=0,pmax=0;
+    while(st.length){
+      const j=st.pop(),x=j%gW,y=(j/gW)|0;
+      cnt++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(persist[j]>pmax)pmax=persist[j];
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=gW||yy>=gH)continue;const m=yy*gW+xx;if(cells[m]&&!seen[m]){seen[m]=1;st.push(m)}}
+    }
+    out.push({x0,y0,x1,y1,n:cnt,pmax});
+  }
+  return out.sort((a,b)=>b.n-a.n);
+}
+function compBox(c){const k=VW/mW;return [c.x0*CELL*k,c.y0*CELL*k,(c.x1-c.x0+1)*CELL*k,(c.y1-c.y0+1)*CELL*k]}
+function movingIn(b){
+  const k=mW/VW;
+  const x0=Math.max(0,Math.floor(b[0]*k/CELL)),x1=Math.min(gW-1,Math.floor((b[0]+b[2])*k/CELL));
+  const y0=Math.max(0,Math.floor(b[1]*k/CELL)),y1=Math.min(gH-1,Math.floor((b[1]+b[3])*k/CELL));
+  for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++)if(persist[gy*gW+gx]>0)return true;
+  return false;
+}
+
+/* ---------- detection: full frame + zoomed crops (sliced inference) ---------- */
+function iou(a,b){const x1=Math.max(a[0],b[0]),y1=Math.max(a[1],b[1]),x2=Math.min(a[0]+a[2],b[0]+b[2]),y2=Math.min(a[1]+a[3],b[1]+b[3]);const i=Math.max(0,x2-x1)*Math.max(0,y2-y1);return i/((a[2]*a[3]+b[2]*b[3]-i)||1)}
+function overlaps(a,b){return a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3]}
+function nms(arr){arr.sort((a,b)=>b.score-a.score);const out=[];for(const d of arr)if(!out.some(o=>o.cls===d.cls&&iou(o.bbox,d.bbox)>0.5))out.push(d);return out}
+
+async function detect(regions){
+  busy=true;lastDet=performance.now();
+  try{
+    const conf=S.conf/100;
+    let raw=await infer(0,0,VW,VH,conf);
+    if(S.zoomIn){
+      const crops=regions.slice();
+      for(const t of tracks)if(t.small&&crops.length<3)crops.push({box:t.bbox});
+      for(const c of crops){
+        const [bx,by,bw,bh]=c.box||compBox(c);
+        let side=Math.max(bw,bh)*2.5;
+        side=Math.max(side,VH*0.22);side=Math.min(side,VW,VH);
+        if(side>VH*0.8)continue;
+        const sx=Math.max(0,Math.min(VW-side,bx+bw/2-side/2)),sy=Math.max(0,Math.min(VH-side,by+bh/2-side/2));
+        raw=raw.concat(await infer(sx,sy,side,side,conf));
+      }
+    }
+    if(!running||!cells){busy=false;return}
+    raw=nms(raw);
+    /* animal veto: a "person" sitting on top of a stronger dog/animal box is the animal */
+    raw=raw.filter(d=>!(TARGETS.has(d.cls)&&raw.some(a=>ANIMALS.has(a.cls)&&iou(a.bbox,d.bbox)>0.5&&a.score>=d.score*0.8)));
+    updateTracks(raw);
+  }catch(e){setStatus('Detection error: '+e.message,'bad')}
+  busy=false;
+}
+
+/* ---------- tracking with class voting and confirmation ---------- */
+function updateTracks(dets){
+  cycle++;
+  const used=new Set();
+  for(const t of tracks){
+    let best=-1,bi=0.15;
+    dets.forEach((d,i)=>{if(used.has(i))return;const s=iou(t.bbox,d.bbox);if(s>bi){bi=s;best=i}});
+    if(best<0){
+      const cx=t.bbox[0]+t.bbox[2]/2,cy=t.bbox[1]+t.bbox[3]/2,r=Math.max(t.bbox[2],t.bbox[3]);
+      dets.forEach((d,i)=>{if(used.has(i)||best>=0)return;const dx=d.bbox[0]+d.bbox[2]/2-cx,dy=d.bbox[1]+d.bbox[3]/2-cy;if(Math.hypot(dx,dy)<r*0.6)best=i});
+    }
+    t.hist=(t.hist<<1)&15;
+    if(best>=0){
+      const d=dets[best];used.add(best);
+      t.bbox=t.bbox.map((x,k)=>x*0.3+d.bbox[k]*0.7);
+      t.votes[d.cls]=(t.votes[d.cls]||0)+d.score;
+      t.hist|=1;t.seen=performance.now();t.maxScore=Math.max(t.maxScore,d.score);t.score=d.score;
+    }
+  }
+  dets.forEach((d,i)=>{
+    if(used.has(i))return;
+    tracks.push({id:nextId++,bbox:d.bbox.slice(),start:d.bbox.slice(),votes:{[d.cls]:d.score},hist:1,seen:performance.now(),born:performance.now(),maxScore:d.score,score:d.score,confirmed:false});
+  });
+  const now=performance.now();
+  tracks=tracks.filter(t=>now-t.seen<2000);
+  for(const t of tracks){
+    let lab='',top=-1;for(const k in t.votes)if(t.votes[k]>top){top=t.votes[k];lab=k}
+    t.cls=lab;t.animal=ANIMALS.has(lab);
+    const hits=((t.hist&1)+((t.hist>>1)&1)+((t.hist>>2)&1)+((t.hist>>3)&1));
+    if(hits>=2||t.maxScore>=0.6)t.confirmed=true;
+    const moved=Math.hypot(t.bbox[0]+t.bbox[2]/2-t.start[0]-t.start[2]/2,t.bbox[1]+t.bbox[3]/2-t.start[1]-t.start[3]/2)>Math.max(t.bbox[2],t.bbox[3])*0.15;
+    t.moving=moved||movingIn(t.bbox);
+    t.small=t.bbox[3]<VH*0.15;
+    t.fresh=now-t.seen<HOLD;
+    t.hit=t.confirmed&&t.fresh&&(t.moving||!S.needMove)&&(!t.animal||S.animals);
+  }
+}
+
+function findUnknown(){
+  unk=[];
+  if(!S.unknown||flicker)return;
+  const maxN=gW*gH*0.4;
+  for(const c of comps){
+    if(c.pmax<PERSIST||c.n>maxN)continue;
+    const b=compBox(c);
+    if(tracks.some(t=>overlaps(t.bbox,b)))continue;
+    unk.push({cls:'unknown movement',score:1,bbox:b,unknown:true,hit:true});
+  }
+}
+
+/* ---------- alarm ---------- */
+function rank(h){return h.unknown?1:h.animal?2:0}
+function pick(hits){return hits.slice().sort((a,b)=>rank(a)-rank(b)||b.score-a.score)[0]}
+function updateAlarm(now){
+  const hits=tracks.filter(t=>t.hit).concat(unk);
+  if(hits.length){
+    lastHitAt=now;
+    level=hits.some(h=>rank(h)===0)?'red':hits.some(h=>h.unknown)?'unk':'ani';
+    if(Date.now()-lastLog>S.cool*1000){lastLog=Date.now();addLog(hits)}
+  }
+  const active=now-lastHitAt<HOLD&&level;
+  if(!active){level=null;silenced=false}
+  stage.classList.toggle('alert',!!active);
+  stage.classList.toggle('ani',level==='ani');
+  stage.classList.toggle('unk',level==='unk');
+  $('silence').hidden=!active||silenced;
+  if(active){
+    const top=hits.length?pick(hits):null;
+    setStatus('ALERT'+(top?': '+top.cls:'')+(silenced?' (silenced)':''),'bad');
+    if(!silenced&&now-lastBeep>1000){lastBeep=now;ring(level)}
+  }else if(flicker)setStatus('Too much change: shake, glare or flicker','warn');
+  else setStatus('Watching · '+(backend==='webgpu'?'GPU':'CPU')+' '+Math.round(inferMs)+' ms'+(now-lastMotion<500?' · motion':''));
+}
+function ring(lv){
+  if(S.sound)beep(lv);
+  if(S.vib&&navigator.vibrate)navigator.vibrate(lv==='red'?[300,100,300]:lv==='unk'?[250]:[120]);
+}
+function beep(lv){
+  if(!audio)return;
+  try{
+    audio.resume();const t=audio.currentTime;
+    const offs=lv==='red'?[0,0.25,0.5]:[0],f=lv==='red'?950:lv==='unk'?720:520;
+    offs.forEach((o,i)=>{
+      const os=audio.createOscillator(),gn=audio.createGain();
+      os.type='square';os.frequency.value=lv==='red'&&i===1?1250:f;
+      gn.gain.setValueAtTime(0.0001,t+o);gn.gain.exponentialRampToValueAtTime(0.35,t+o+0.01);gn.gain.exponentialRampToValueAtTime(0.0001,t+o+0.2);
+      os.connect(gn);gn.connect(audio.destination);os.start(t+o);os.stop(t+o+0.22);
+    });
+  }catch(e){}
+}
+function addLog(hits){
+  const top=pick(hits);
+  const [x,y,w,h]=top.bbox,pad=0.35;
+  const sx=Math.max(0,x-w*pad),sy=Math.max(0,y-h*pad);
+  const sw=Math.max(1,Math.min(VW-sx,w*(1+2*pad))),sh=Math.max(1,Math.min(VH-sy,h*(1+2*pad)));
+  const sc=Math.min(3,320/Math.max(sw,sh));
+  const t=document.createElement('canvas');t.width=Math.max(1,Math.round(sw*sc));t.height=Math.max(1,Math.round(sh*sc));
+  t.getContext('2d').drawImage(v,sx,sy,sw,sh,0,0,t.width,t.height);
+  const counts={};hits.forEach(hh=>counts[hh.cls]=(counts[hh.cls]||0)+1);
+  const what=Object.entries(counts).map(([c,nn])=>nn>1?nn+'× '+c:c).join(', ');
+  log.unshift({time:new Date(),img:t.toDataURL('image/jpeg',0.75),what,kind:top.unknown?'unk':top.animal?'ani':'',score:top.unknown?null:top.maxScore});
+  if(log.length>60)log.pop();
+  renderLog();
+}
+function renderLog(){
+  const ul=$('log');ul.textContent='';$('empty').hidden=log.length>0;
+  for(const e of log){
+    const li=document.createElement('li');if(e.kind)li.className=e.kind;
+    const img=document.createElement('img');img.src=e.img;img.alt='Snapshot';img.onclick=()=>showBig(e.img);
+    const div=document.createElement('div');
+    const t=document.createElement('div');t.className='t';t.textContent=e.time.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const w=document.createElement('div');w.className='w';w.textContent=e.what+(e.score!=null?' · '+Math.round(e.score*100)+'%':'');
+    div.append(t,w);li.append(img,div);ul.appendChild(li);
+  }
+}
+function showBig(src){const b=$('big');b.textContent='';const i=document.createElement('img');i.src=src;b.appendChild(i);b.hidden=false}
+$('big').onclick=()=>{$('big').hidden=true};
+
+/* ---------- drawing ---------- */
+function sizeOv(){const r=ov.getBoundingClientRect(),dpr=window.devicePixelRatio||1;ov.width=Math.max(1,Math.round(r.width*dpr));ov.height=Math.max(1,Math.round(r.height*dpr));draw()}
+const ro=new ResizeObserver(sizeOv);ro.observe(stage);
+function draw(){
+  const W=ov.width,H=ov.height;
+  octx.clearRect(0,0,W,H);
+  if(!cells)return;
+  const cw=W/mW*CELL,ch=H/mH*CELL;
+  if(mask){
+    octx.fillStyle=editing?'rgba(0,0,0,.65)':'rgba(0,0,0,.4)';
+    for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++)if(mask[gy*gW+gx])octx.fillRect(gx*cw,gy*ch,cw+0.5,ch+0.5);
+    if(editing){octx.strokeStyle='rgba(255,255,255,.15)';octx.lineWidth=1;for(let gx=1;gx<gW;gx++){octx.beginPath();octx.moveTo(gx*cw,0);octx.lineTo(gx*cw,H);octx.stroke()}for(let gy=1;gy<gH;gy++){octx.beginPath();octx.moveTo(0,gy*ch);octx.lineTo(W,gy*ch);octx.stroke()}}
+  }
+  if(S.showMotion&&!editing){
+    octx.fillStyle='rgba(90,209,138,.28)';
+    for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++)if(cells[gy*gW+gx])octx.fillRect(gx*cw,gy*ch,cw,ch);
+  }
+  const kx=W/VW,ky=H/VH,f=Math.max(13,Math.round(W/55));
+  octx.font='600 '+f+'px system-ui,sans-serif';octx.lineWidth=Math.max(2,W/350);
+  const shown=tracks.filter(t=>t.fresh&&(!t.animal||S.animals));
+  for(const d of shown.concat(unk)){
+    const col=d.unknown?'#e9e04a':!d.hit?'rgba(190,190,190,.75)':d.animal?'#ffb020':'#ff3b30';
+    const [x,y,w,h]=d.bbox;
+    octx.setLineDash(d.unknown?[8,6]:[]);octx.strokeStyle=col;octx.strokeRect(x*kx,y*ky,w*kx,h*ky);octx.setLineDash([]);
+    const lab=d.unknown?'unknown':d.cls+' '+Math.round(d.score*100)+'%'+(!d.confirmed?' · checking':!d.moving?' · still':'');
+    const tw=octx.measureText(lab).width+10,ly=y*ky>f+8?y*ky-f-8:y*ky;
+    octx.fillStyle=col;octx.fillRect(x*kx,ly,tw,f+8);
+    octx.fillStyle=(d.hit&&!d.animal&&!d.unknown)?'#fff':'#111';
+    octx.fillText(lab,x*kx+5,ly+f+1);
+  }
+}
+
+/* ---------- ignore areas ---------- */
+function setEdit(on){
+  editing=on&&!!cells;stage.classList.toggle('edit',editing);$('editbar').hidden=!editing;
+  $('edit').textContent=editing?'Done':'Draw ignore areas';$('edit').classList.toggle('on',editing);draw();
+}
+function cellAt(e){const r=ov.getBoundingClientRect();const x=Math.floor((e.clientX-r.left)/r.width*gW),y=Math.floor((e.clientY-r.top)/r.height*gH);return (x<0||y<0||x>=gW||y>=gH)?-1:y*gW+x}
+function paint(e){
+  const i=cellAt(e);if(i<0)return;const x=i%gW,y=(i/gW)|0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<gW&&yy<gH)mask[yy*gW+xx]=painting}
+  draw();
+}
+ov.addEventListener('pointerdown',e=>{if(!editing||!mask)return;e.preventDefault();try{ov.setPointerCapture(e.pointerId)}catch(_){}const i=cellAt(e);if(i<0)return;painting=mask[i]?0:1;paint(e)});
+ov.addEventListener('pointermove',e=>{if(painting!==null)paint(e)});
+const endPaint=()=>{if(painting!==null){painting=null;saveMask()}};
+ov.addEventListener('pointerup',endPaint);ov.addEventListener('pointercancel',endPaint);
+
+$('edit').onclick=()=>{if(!cells){setStatus('Start watching first','warn');return}setEdit(!editing)};
+$('clearMask').onclick=()=>{if(mask){mask.fill(0);saveMask();draw()}};
+$('silence').onclick=()=>{silenced=true;$('silence').hidden=true};
+$('start').onclick=start;
+$('stop').onclick=stop;
+$('test').onclick=()=>{initAudio();ring('red')};
+$('clear').onclick=()=>{log.length=0;renderLog()};
+renderLog();
+}
+</script>
+</body>
+</html>
