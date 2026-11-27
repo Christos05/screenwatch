@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1411">
+<title>Screen Watch</title>
+<style>
+:root{--bg:#0e1411;--panel:#17201b;--line:#2b3a31;--ink:#e8efe9;--dim:#9aaba0;--hit:#ff3b30;--ani:#ffb020;--ok:#5ad18a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;max-width:1000px;margin:0 auto}
+h1{font-size:20px;margin:0;letter-spacing:.01em}
+#status{font-size:14px;color:var(--dim);text-align:right}
+#status b{color:var(--ok);font-weight:600}
+#status b.warn{color:var(--ani)}
+#stage{position:relative;width:100%;max-width:1000px;margin:0 auto;background:#000;aspect-ratio:4/3;overflow:hidden}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage video{object-fit:fill}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;border:0 solid var(--hit);transition:border-width .1s}
+#stage.alert::after{border-width:6px}
+#placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim);font-size:15px}
+#placeholder strong{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+main{max-width:1000px;margin:0 auto;padding:14px 16px 48px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+button,select{font:inherit;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+select{flex:1 1 180px;padding:0 12px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+button.primary{background:var(--ok);color:#06140c;border-color:var(--ok);font-weight:700;flex:1 1 160px}
+button.stop{background:var(--hit);border-color:var(--hit);color:#fff;font-weight:700;flex:1 1 160px}
+[hidden]{display:none!important}
+h2{font-size:17px;margin:22px 0 10px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.box label{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.box output{color:var(--ok);font-variant-numeric:tabular-nums;white-space:nowrap}
+.box small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+input[type=range]{width:100%;height:36px;accent-color:var(--ok)}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.chk input{width:24px;height:24px;accent-color:var(--ok);flex:none}
+.chk span small{display:block}
+#log{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#log li{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--hit);border-radius:10px;padding:8px}
+#log li.ani{border-left-color:var(--ani)}
+#log img{width:84px;height:64px;object-fit:contain;background:#000;border-radius:6px;flex:none;cursor:zoom-in}
+#log .t{font-variant-numeric:tabular-nums;font-weight:600}
+#log .w{color:var(--dim);font-size:14px}
+#empty{color:var(--dim);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--dim);margin:-6px 0 14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#big{position:fixed;inset:0;background:rgba(0,0,0,.9);display:grid;place-items:center;padding:16px;z-index:9}
+#big img{max-width:100%;max-height:90vh}
+.tip{color:var(--dim);font-size:14px;margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Screen Watch</h1>
+  <div id="status">Ready</div>
+</header>
+
+<div id="stage">
+  <video id="v" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="placeholder"><div><strong>Point your camera at the monitor</strong>Alerts on people and vehicles that move. Ignores wind, rain, shadows and light changes.<br><br>Needs internet the first time to load the AI model.</div></div>
+</div>
+
+<main>
+  <div class="row">
+    <button id="start" class="primary">Start watching</button>
+    <button id="stop" class="stop" hidden>Stop</button>
+    <button id="test">Test alarm</button>
+    <select id="cam" aria-label="Camera"><option value="">Back camera</option></select>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--hit)"></i>Person / vehicle moving</span>
+    <span><i style="background:var(--ani)"></i>Animal moving</span>
+    <span><i style="background:#999"></i>Detected but still</span>
+    <span><i style="background:rgba(90,209,138,.5)"></i>Motion</span>
+  </div>
+
+  <h2>Alerts</h2>
+  <div class="row" style="margin-bottom:8px"><button id="clear">Clear log</button></div>
+  <p id="empty">No alerts yet.</p>
+  <ul id="log"></ul>
+
+  <h2>Settings</h2>
+  <div class="set">
+    <div class="box" id="zoomRow" hidden>
+      <label for="s-zoom">Camera zoom <output id="o-zoom">1.0×</output></label>
+      <input id="s-zoom" type="range" min="1" max="2" step="0.1" value="1">
+      <small>Zoom in so the monitor fills the picture.</small>
+    </div>
+    <div class="box">
+      <label for="s-sens">Motion sensitivity <output id="o-sens"></output></label>
+      <input id="s-sens" type="range" min="1" max="100" value="30">
+      <small>Higher catches smaller or fainter movement, but gives more false alarms.</small>
+    </div>
+    <div class="box">
+      <label for="s-conf">AI confidence <output id="o-conf"></output></label>
+      <input id="s-conf" type="range" min="20" max="90" value="50">
+      <small>Lower finds more small or blurry figures. Higher means fewer mistakes.</small>
+    </div>
+    <div class="box">
+      <label for="s-cool">Seconds between alarms <output id="o-cool"></output></label>
+      <input id="s-cool" type="range" min="1" max="60" value="5">
+      <small>Stops the same event beeping over and over.</small>
+    </div>
+    <div class="box">
+      <label class="chk"><input id="s-animals" type="checkbox"><span>Flag animals<small>Off ignores dogs, birds, horses, cows and similar.</small></span></label>
+      <label class="chk"><input id="s-needMove" type="checkbox"><span>Only alert if it moves<small>Ignores parked cars and other things that don't move.</small></span></label>
+      <label class="chk"><input id="s-night" type="checkbox"><span>Night / IR boost<small>Brightens and sharpens dark footage.</small></span></label>
+    </div>
+    <div class="box">
+      <label class="chk"><input id="s-sound" type="checkbox"><span>Sound</span></label>
+      <label class="chk"><input id="s-vib" type="checkbox"><span>Vibrate</span></label>
+      <label class="chk"><input id="s-showMotion" type="checkbox"><span>Show motion areas</span></label>
+    </div>
+  </div>
+  <p class="tip">Best results: put the phone on a stand close to the monitor, turn the monitor's brightness up, dim the room lights so there's no glare, and keep this page open and in front. The screen stays awake while it's watching.</p>
+</main>
+<div id="big" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const v=$('v'),ov=$('ov'),octx=ov.getContext('2d'),stage=$('stage');
+const TARGETS=['person','bicycle','car','motorcycle','bus','truck','boat','airplane','train'];
+const ANIMALS=['bird','cat','dog','horse','sheep','cow','elephant','bear','zebra','giraffe'];
+const CELL=8;
+const S={sens:30,conf:50,cool:5,animals:true,needMove:true,night:false,showMotion:true,sound:true,vib:true};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sw-set')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sw-set',JSON.stringify(S))}catch(e){}};
+
+for(const k of Object.keys(S)){
+  const el=$('s-'+k);if(!el)continue;
+  if(el.type==='checkbox'){el.checked=!!S[k];el.onchange=()=>{S[k]=el.checked;save()}}
+  else{el.value=S[k];const out=$('o-'+k);const upd=()=>{S[k]=+el.value;if(out)out.textContent=el.value+(k==='cool'?' s':k==='conf'?'%':'');save()};el.oninput=upd;upd()}
+}
+
+const mc=document.createElement('canvas'),mctx=mc.getContext('2d',{willReadFrequently:true});
+const dc=document.createElement('canvas'),dctx=dc.getContext('2d');
+let stream=null,model=null,running=false,audio=null,wake=null,timer=null;
+let mW=160,mH=120,gW=20,gH=15,prev=null,prevCur=null,cells=null;
+let lastMotion=0,lastDet=0,detAt=0,busy=false,lastAlert=0,flashUntil=0,flicker=false,motionPct=0;
+let dets=[];
+const log=[];
+
+function setStatus(t,warn){const s=$('status');s.textContent='';const b=document.createElement('b');if(warn)b.className='warn';b.textContent=t;s.appendChild(b)}
+
+async function loadModel(){
+  if(model)return model;
+  if(!window.cocoSsd)throw new Error('AI model could not load. Check your internet connection.');
+  setStatus('Loading AI model…',true);
+  model=await cocoSsd.load({base:'lite_mobilenet_v2'});
+  return model;
+}
+
+async function openCam(id){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const video=id?{deviceId:{exact:id},width:{ideal:1280},height:{ideal:720}}:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}};
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video});
+  v.srcObject=stream;
+  await new Promise(r=>{if(v.readyState>=1)r();else v.onloadedmetadata=()=>r()});
+  await v.play().catch(()=>{});
+  const vw=v.videoWidth||1280,vh=v.videoHeight||720;
+  stage.style.aspectRatio=vw+'/'+vh;
+  mW=160;mH=Math.round(160*vh/vw);mc.width=mW;mc.height=mH;
+  dc.width=640;dc.height=Math.round(640*vh/vw);
+  gW=Math.ceil(mW/CELL);gH=Math.ceil(mH/CELL);cells=new Uint8Array(gW*gH);
+  prev=null;prevCur=null;
+  $('placeholder').hidden=true;
+  setupZoom();sizeOv();
+}
+
+function setupZoom(){
+  const t=stream.getVideoTracks()[0];
+  const cap=t.getCapabilities?t.getCapabilities():{};
+  const z=$('s-zoom');
+  if(cap.zoom&&cap.zoom.max>cap.zoom.min){
+    $('zoomRow').hidden=false;
+    z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;
+    z.value=(t.getSettings().zoom)||cap.zoom.min;
+    $('o-zoom').textContent=(+z.value).toFixed(1)+'×';
+    z.oninput=()=>{t.applyConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{});$('o-zoom').textContent=(+z.value).toFixed(1)+'×'};
+  }else $('zoomRow').hidden=true;
+}
+
+async function listCams(){
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const sel=$('cam'),cur=stream.getVideoTracks()[0].getSettings().deviceId;
+  sel.textContent='';
+  ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Camera '+(i+1));if(d.deviceId===cur)o.selected=true;sel.appendChild(o)});
+}
+$('cam').onchange=()=>{if(running)openCam($('cam').value).catch(e=>setStatus('Camera error: '+e.message,true))};
+
+function initAudio(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}}
+
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setStatus('Camera blocked. Open this page over https in Chrome.',true);return}
+  initAudio();
+  $('start').disabled=true;
+  try{
+    setStatus('Opening camera…',true);
+    await openCam($('cam').value||null);
+    await listCams();
+    await loadModel();
+    running=true;
+    $('start').hidden=true;$('stop').hidden=false;
+    keepAwake();
+    clearInterval(timer);timer=setInterval(tick,100);
+    setStatus('Watching');
+  }catch(e){setStatus('Error: '+e.message,true)}
+  $('start').disabled=false;
+}
+
+function stop(){
+  running=false;clearInterval(timer);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=null;dets=[];cells=null;
+  octx.clearRect(0,0,ov.width,ov.height);stage.classList.remove('alert');
+  $('start').hidden=false;$('stop').hidden=true;$('placeholder').hidden=false;
+  if(wake){wake.release().catch(()=>{});wake=null}
+  setStatus('Stopped');
+}
+
+async function keepAwake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&running)keepAwake()});
+
+function tick(){
+  if(!running||v.readyState<2)return;
+  mctx.filter=(S.night?'contrast(1.5) brightness(1.4) ':'')+'grayscale(1) blur(1px)';
+  mctx.drawImage(v,0,0,mW,mH);
+  const d=mctx.getImageData(0,0,mW,mH).data,n=mW*mH;
+  const g=new Uint8Array(n);
+  for(let i=0;i<n;i++)g[i]=d[i*4];
+  const now=performance.now();
+  if(prev){
+    const thr=Math.round(70-S.sens*0.6);
+    const cur=new Uint8Array(gW*gH);let cnt=0;
+    for(let y=0;y<mH;y++){const cy=((y/CELL)|0)*gW;for(let x=0;x<mW;x++){const i=y*mW+x;if(Math.abs(g[i]-prev[i])>thr){cnt++;cur[cy+((x/CELL)|0)]++}}}
+    for(let i=0;i<cur.length;i++)cur[i]=cur[i]>=3?1:0;
+    cells.fill(0);
+    motionPct=cnt/n;
+    flicker=motionPct>0.35;
+    let active=0;
+    if(!flicker&&prevCur){
+      for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++){
+        const i=gy*gW+gx;if(!cur[i])continue;
+        let ok=0;
+        for(let yy=Math.max(0,gy-1);yy<=Math.min(gH-1,gy+1)&&!ok;yy++)for(let xx=Math.max(0,gx-1);xx<=Math.min(gW-1,gx+1);xx++)if(prevCur[yy*gW+xx]){ok=1;break}
+        if(ok){cells[i]=1;active++}
+      }
+    }
+    prevCur=cur;
+    if(active)lastMotion=now;
+    if(flicker)setStatus('Too much change: shake, glare or flicker',true);
+    else setStatus(active?'Watching · motion':'Watching');
+  }
+  prev=g;
+  const want=S.needMove?(now-lastMotion<1000&&now-lastDet>250):(now-lastDet>400);
+  if(!busy&&model&&want)detect();
+  draw();
+}
+
+async function detect(){
+  busy=true;lastDet=performance.now();
+  try{
+    dctx.filter=S.night?'contrast(1.5) brightness(1.4)':'none';
+    dctx.drawImage(v,0,0,dc.width,dc.height);
+    const p=await model.detect(dc,20,S.conf/100);
+    if(!running||!cells){busy=false;return}
+    const k=mW/dc.width;
+    dets=p.map(o=>{
+      const animal=ANIMALS.includes(o.class),target=TARGETS.includes(o.class);
+      if(!target&&!(animal&&S.animals))return null;
+      const [x,y,w,h]=o.bbox;
+      const x0=Math.max(0,Math.floor(x*k/CELL)),x1=Math.min(gW-1,Math.floor((x+w)*k/CELL));
+      const y0=Math.max(0,Math.floor(y*k/CELL)),y1=Math.min(gH-1,Math.floor((y+h)*k/CELL));
+      let mv=0;
+      for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++)mv+=cells[gy*gW+gx];
+      const moving=mv>0;
+      return {cls:o.class,score:o.score,bbox:o.bbox,animal,moving,hit:moving||!S.needMove};
+    }).filter(Boolean);
+    detAt=performance.now();
+    const hits=dets.filter(x=>x.hit);
+    if(hits.length)alarm(hits);
+  }catch(e){setStatus('Detection error: '+e.message,true)}
+  busy=false;
+}
+
+function alarm(hits){
+  flashUntil=performance.now()+700;
+  const now=Date.now();
+  if(now-lastAlert<S.cool*1000)return;
+  lastAlert=now;
+  const sorted=hits.slice().sort((a,b)=>(a.animal-b.animal)||(b.score-a.score));
+  const top=sorted[0];
+  const allAnimal=hits.every(h=>h.animal);
+  if(S.sound)beep(allAnimal);
+  if(S.vib&&navigator.vibrate)navigator.vibrate(allAnimal?[150]:[250,120,250,120,250]);
+  addLog(hits,top,allAnimal);
+}
+
+function beep(soft){
+  if(!audio)return;
+  try{
+    audio.resume();
+    const t=audio.currentTime;
+    const offs=soft?[0]:[0,0.22,0.44];
+    offs.forEach(o=>{
+      const os=audio.createOscillator(),gn=audio.createGain();
+      os.type='square';os.frequency.value=soft?520:950;
+      gn.gain.setValueAtTime(0.0001,t+o);
+      gn.gain.exponentialRampToValueAtTime(0.35,t+o+0.01);
+      gn.gain.exponentialRampToValueAtTime(0.0001,t+o+0.18);
+      os.connect(gn);gn.connect(audio.destination);
+      os.start(t+o);os.stop(t+o+0.2);
+    });
+  }catch(e){}
+}
+
+function addLog(hits,top,allAnimal){
+  const [x,y,w,h]=top.bbox,pad=0.35;
+  const sx=Math.max(0,x-w*pad),sy=Math.max(0,y-h*pad);
+  const sw=Math.max(1,Math.min(dc.width-sx,w*(1+2*pad))),sh=Math.max(1,Math.min(dc.height-sy,h*(1+2*pad)));
+  const sc=Math.min(2,320/Math.max(sw,sh));
+  const t=document.createElement('canvas');t.width=Math.max(1,Math.round(sw*sc));t.height=Math.max(1,Math.round(sh*sc));
+  t.getContext('2d').drawImage(dc,sx,sy,sw,sh,0,0,t.width,t.height);
+  const counts={};hits.forEach(hh=>counts[hh.cls]=(counts[hh.cls]||0)+1);
+  const what=Object.entries(counts).map(([c,nn])=>nn>1?nn+'× '+c:c).join(', ');
+  log.unshift({time:new Date(),img:t.toDataURL('image/jpeg',0.75),what,animal:allAnimal,score:top.score});
+  if(log.length>60)log.pop();
+  renderLog();
+}
+
+function renderLog(){
+  const ul=$('log');ul.textContent='';
+  $('empty').hidden=log.length>0;
+  for(const e of log){
+    const li=document.createElement('li');if(e.animal)li.className='ani';
+    const img=document.createElement('img');img.src=e.img;img.alt='Snapshot';img.onclick=()=>showBig(e.img);
+    const div=document.createElement('div');
+    const t=document.createElement('div');t.className='t';t.textContent=e.time.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const w=document.createElement('div');w.className='w';w.textContent=e.what+' · '+Math.round(e.score*100)+'%';
+    div.append(t,w);li.append(img,div);ul.appendChild(li);
+  }
+}
+function showBig(src){const b=$('big');b.textContent='';const i=document.createElement('img');i.src=src;b.appendChild(i);b.hidden=false}
+$('big').onclick=()=>{$('big').hidden=true};
+
+function sizeOv(){const r=ov.getBoundingClientRect(),dpr=window.devicePixelRatio||1;ov.width=Math.max(1,Math.round(r.width*dpr));ov.height=Math.max(1,Math.round(r.height*dpr))}
+const ro=new ResizeObserver(sizeOv);ro.observe(stage);
+
+function draw(){
+  const W=ov.width,H=ov.height;
+  octx.clearRect(0,0,W,H);
+  if(S.showMotion&&cells){
+    octx.fillStyle='rgba(90,209,138,.28)';
+    const cw=W/mW*CELL,ch=H/mH*CELL;
+    for(let gy=0;gy<gH;gy++)for(let gx=0;gx<gW;gx++)if(cells[gy*gW+gx])octx.fillRect(gx*cw,gy*ch,cw,ch);
+  }
+  if(performance.now()-detAt>1500)dets=[];
+  const kx=W/dc.width,ky=H/dc.height,f=Math.max(13,Math.round(W/55));
+  octx.font='600 '+f+'px system-ui,sans-serif';octx.lineWidth=Math.max(2,W/350);
+  for(const d of dets){
+    const col=!d.hit?'rgba(190,190,190,.75)':d.animal?'#ffb020':'#ff3b30';
+    const [x,y,w,h]=d.bbox;
+    octx.strokeStyle=col;octx.strokeRect(x*kx,y*ky,w*kx,h*ky);
+    const lab=d.cls+' '+Math.round(d.score*100)+'%'+(d.moving?'':' · still');
+    const tw=octx.measureText(lab).width+10;
+    const ly=y*ky>f+8?y*ky-f-8:y*ky;
+    octx.fillStyle=col;octx.fillRect(x*kx,ly,tw,f+8);
+    octx.fillStyle=(d.hit&&!d.animal)?'#fff':'#111';
+    octx.fillText(lab,x*kx+5,ly+f+1);
+  }
+  stage.classList.toggle('alert',performance.now()<flashUntil);
+}
+
+$('start').onclick=start;
+$('stop').onclick=stop;
+$('test').onclick=()=>{initAudio();beep(false);if(navigator.vibrate)navigator.vibrate([250,120,250]);flashUntil=performance.now()+700;stage.classList.add('alert');setTimeout(()=>stage.classList.remove('alert'),700)};
+$('clear').onclick=()=>{log.length=0;renderLog()};
+renderLog();
+}
+</script>
+</body>
+</html>
